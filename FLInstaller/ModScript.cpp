@@ -1241,10 +1241,9 @@ bool CModScript::Load(CString SD, CString SDTitle)
 	CheckForSkips(true);
 
 	ResDLLFileName.Empty();
-	CIGRegistry myReg(HKEY_LOCAL_MACHINE,"Software",false);
-	myReg.DownLevel("Freelancer Mod Manager",true);
+	CIGRegistry myReg(HKEY_CURRENT_USER,"Software",false);
 	CString data;
-	if (!myReg.DownLevel("Activated") || !myReg.ReadString(ScriptDirTitle,data))
+	if (!myReg.DownLevel("Freelancer Mod Manager\\Activated") || !myReg.ReadString(ScriptDirTitle,data))
 	{
 		Activated = false;
 	}
@@ -2705,7 +2704,7 @@ bool CModScript::Deactivate(bool Test)
 
 void CModScript::SetActivationState(bool state)
 {
-	CIGRegistry myReg(HKEY_LOCAL_MACHINE,"Software",false);
+	CIGRegistry myReg(HKEY_CURRENT_USER,"Software");
 	if (myReg.DownLevel("Freelancer Mod Manager\\Activated",true))
 	{
 		if (state)
@@ -2743,7 +2742,7 @@ void CModScript::SetActivationState(bool state)
 		}
 	}
 	else
-		theDlg->Log("Error: can't find 'HKLM\\Software\\Freelancer Mod Manager\\Activated' in the registry!");
+		theDlg->Log("Error: can't find 'HKCU\\Software\\Freelancer Mod Manager\\Activated' in the registry!");
 
 	Activated = state;
 
