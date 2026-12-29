@@ -101,3 +101,6 @@ Release MFC*/
 *.sdf
 ipch/
 *.aps
+
+# Visual Studio Code related entries
+.vscode/
