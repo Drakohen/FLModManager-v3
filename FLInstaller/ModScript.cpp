@@ -466,7 +466,7 @@ bool CModScript::Load(CString SD, CString SDTitle)
 						prevMethod = SECTIONTRANSFORM;
 					else if (tmp == "sectioninsert")
 						prevMethod = SECTIONINSERT;
-					else if (tmp == "sectiondelete")
+					else if (tmp == "sectiondelete" || tmp == "deletesection")
 						prevMethod = SECTIONDELETE;
 					else if (tmp == "sectionmodify")
 						prevMethod = SECTIONMODIFY;
