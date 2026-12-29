@@ -22,6 +22,7 @@
 #include "FLModManager.h"
 #include "FLModManagerDlg.h"
 #include "modscript.h"
+#include "LegacyAppend.h"
 #include "XMLParser.h"
 #include "Bini.h"
 #include "FLS1.h"
@@ -621,6 +622,7 @@ bool CModScript::Load(CString SD, CString SDTitle)
 				{
 					UINT sectionLine;
 					CString header, key, value;
+					int legacyInstances = 1;
 					
 					if (!blank_data)
 					{
@@ -657,7 +659,29 @@ bool CModScript::Load(CString SD, CString SDTitle)
 							value = XP.GetTagDataString();
 						if (!value.IsEmpty() && header.IsEmpty())
 							LOGERRORF("%s:%u: value must be used in conjuction with header.", ErrorFileName, sectionLine);
+						if (TmpData.MethodType == FILEAPPEND && XP.FindTag("numinstances",false))
+						{
+							legacyInstances = ToInt(XP.GetTagDataString());
+							if (legacyInstances < 1)
+							{
+								delete MSA;
+								LOGERRORF("%s:%u: numInstances must be greater than 0.", ErrorFileName, sectionLine);
+							}
+						}
 						XP.GoUp();
+					}
+
+					if (TmpData.MethodType == FILEAPPEND)
+					{
+						if ((*MSA)[0].CompareNoCase("[resources]") == 0 && prevDataFile.CompareNoCase("exe\\freelancer.ini") == 0)
+							bModifiesResources = true;
+						while (legacyInstances-- > 0)
+						{
+							TmpData.Section.Add(*MSA);
+							TmpData.SectionLineNumber.Add(sectionLine);
+						}
+						delete MSA;
+						continue;
 					}
 
 					if ((*MSA)[0][0] != '[')
@@ -945,7 +969,7 @@ bool CModScript::Load(CString SD, CString SDTitle)
 				case FILEAPPEND:
 					if (source_cnt != 1)
 						LOGERRORF("%s:%u: fileappend should have one source tag.", ErrorFileName, ErrorLineNumber);
-					if (TmpData.numTimes != 1)
+					if (TmpData.numTimes != 1 && section_cnt == 0)
 						LOGWARNINGF("%s:%u: ignoring numTimes.", ErrorFileName, ErrorLineNumber);
 					if (dest_cnt != 0)
 						LOGWARNINGF("%s:%u: ignoring dest tags.", ErrorFileName, ErrorLineNumber);
@@ -1540,7 +1564,17 @@ bool CModScript::Activate(bool Test)
 		switch(iData.MethodType)
 		{
 		case FILEAPPEND:
-			if (!Source[0].IsEmpty())
+			if (!Section.IsEmpty())
+			{
+				int completed;
+				int missing = LegacyAppend(FileBuffer, Section, Source[0], iData.numTimes, completed);
+				if (missing >= 0 && (!infinite || completed == 0))
+				{
+					MINOR(NotFound(iData.XMLFileName, iData.SectionLineNumber[missing], "section",
+						completed + 1, Section[missing], iData.FileToModify));
+				}
+			}
+			else if (!Source[0].IsEmpty())
 			{
 				if (!FileBuffer.IsEmpty() && !FileBuffer[FileBuffer.GetUpperBound()].IsEmpty() && !Source[0][0].IsEmpty())
 					FileBuffer.Add("");
