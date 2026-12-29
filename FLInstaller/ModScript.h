@@ -94,6 +94,8 @@ public:
 	{
 		Id = selectedItem = -1;
 		SaveSafe = false;
+		DisplayOnly = false;
+		DuplicateLabel = false;
 	}
 	MSOption& operator = (const MSOption& s)
 	{
@@ -103,6 +105,8 @@ public:
 			Name = s.Name;
 			Item.Copy(s.Item);
 			SaveSafe = s.SaveSafe;
+			DisplayOnly = s.DisplayOnly;
+			DuplicateLabel = s.DuplicateLabel;
 		}
 		return *this;
 	}
@@ -112,6 +116,8 @@ public:
 	CString Name;
 	CArray<MSOptionItem> Item;
 	bool SaveSafe;
+	bool DisplayOnly;
+	bool DuplicateLabel;
 };
 
 struct MSDataOption
