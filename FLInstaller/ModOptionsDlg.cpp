@@ -102,7 +102,7 @@ BOOL CModOptionsDlg::OnInitDialog()
 
 	for (int i=0;i<ModScript->ModOption.GetCount();i++)
 	{
-		if (ModScript->ModOption[i].Id < 0)
+		if (ModScript->ModOption[i].Id < 0 || ModScript->ModOption[i].DisplayOnly)
 		{
 			if (!ModScript->ModOption[i].Name.IsEmpty() && ModScript->ModOption[i].Item[0].Name.IsEmpty())
 			{

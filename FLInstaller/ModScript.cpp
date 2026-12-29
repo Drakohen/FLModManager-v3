@@ -238,19 +238,29 @@ bool CModScript::Load(CString SD, CString SDTitle)
 			{
 				MSOption Option;
 				MSOptionItem Item;
+				CArray<BOOL, BOOL> implicitLabels;
+				CArray<BOOL, BOOL> explicitLabels;
+				for (int i = 0; i < ModOption.GetCount(); ++i)
+				{
+					implicitLabels.Add(FALSE);
+					explicitLabels.Add(FALSE);
+				}
+				int lastAssignedOptionId = ModOption.IsEmpty() ? 0 : ModOption[ModOption.GetUpperBound()].Id;
 				while (XP.FindTag("option"))
 				{
+					Option.DisplayOnly = false;
+					Option.DuplicateLabel = false;
 					CString ErrorFileName = XP.GetFileName();
 					UINT ErrorLineNumber = XP.GetLineNumber();
 
-					if (XP.FindTag("id",false))
+					bool hasId = XP.FindTag("id",false);
+					if (hasId)
 						Option.Id = ToInt(XP.GetTagDataString());
 					else if (ModOption.IsEmpty())
 						Option.Id = 1;
 					else
-						Option.Id = ModOption[ModOption.GetUpperBound()].Id+1;
-					if (Option.Id >= 0 && FindModOption(Option.Id) >= 0)
-						LOGERRORF("%s:%u: option id '%d' already exists.", ErrorFileName, ErrorLineNumber, Option.Id);
+						Option.Id = lastAssignedOptionId+1;
+					lastAssignedOptionId = Option.Id;
 
 					if (XP.FindTag("name",false))
 						Option.Name = XP.GetTagDataString();
@@ -302,6 +312,27 @@ bool CModScript::Load(CString SD, CString SDTitle)
 						Option.Item.Add(Item);
 						XP.GoUp();
 					}
+					bool labelShape = Option.Item.GetCount() == 1 &&
+						Option.Item[0].Id == 0 &&
+						Option.Item[0].Value.IsEmpty() && Option.Item[0].Source.IsEmpty();
+					bool implicitLabel = !hasId && labelShape && Option.Item[0].Name.IsEmpty();
+					int duplicate = Option.Id >= 0 ? FindModOption(Option.Id) : -1;
+					if (duplicate >= 0)
+					{
+						if (implicitLabels[duplicate])
+							ModOption[duplicate].Id = -1;
+						else if (implicitLabel)
+							Option.Id = -1;
+						else if (hasId && labelShape && explicitLabels[duplicate])
+						{
+							// Preserve duplicate IDs in saved state, but resolve references to the first.
+							ModOption[duplicate].DisplayOnly = true;
+							Option.DisplayOnly = true;
+							Option.DuplicateLabel = true;
+						}
+						else
+							LOGERRORF("%s:%u: option id '%d' already exists.", ErrorFileName, ErrorLineNumber, Option.Id);
+					}
 					if (Option.Id < 0)
 					{
 						// Negative id means a label.  If there's no items, create a blank one.
@@ -326,6 +357,8 @@ bool CModScript::Load(CString SD, CString SDTitle)
 					}
 
 					ModOption.Add(Option);
+					implicitLabels.Add(implicitLabel);
+					explicitLabels.Add(hasId && labelShape);
 					Option.Item.RemoveAll();
 					XP.GoUp();
 				}
@@ -2713,8 +2746,10 @@ void CModScript::SetActivationState(bool state)
 
 			for (int i=0;i<ModOption.GetCount();i++)
 			{
+				if (ModOption[i].Id < 0)
+					continue;
 				tmp2.Format("%d:%d",ModOption[i].Id,ModOption[i].selectedItem);
-				if (i != 0)
+				if (!data.IsEmpty())
 					data += ',';
 				data += tmp2;
 			}
@@ -2755,18 +2790,21 @@ void CModScript::SetActivationState(bool state)
 
 int CModScript::FindModOption(int id) const
 {
+	if (id < 0)
+		return -1;
+
 	// Check for a straight one-based reference.
-	if (id != 0 && id-1 < ModOption.GetCount() && id == ModOption[id-1].Id)
+	if (id != 0 && id-1 < ModOption.GetCount() && id == ModOption[id-1].Id && !ModOption[id-1].DuplicateLabel)
 		return id-1;
 	
 	// Check for a straight zero-based reference.
-	if (id < ModOption.GetCount() && id == ModOption[id].Id)
+	if (id < ModOption.GetCount() && id == ModOption[id].Id && !ModOption[id].DuplicateLabel)
 		return id;
 
 	// Gotta do it the hard way.
 	for (int i = 0; i < ModOption.GetCount(); i++)
 	{
-		if (id == ModOption[i].Id)
+		if (id == ModOption[i].Id && !ModOption[i].DuplicateLabel)
 			return i;
 	}
 
