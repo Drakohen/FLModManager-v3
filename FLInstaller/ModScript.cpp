@@ -1360,6 +1360,8 @@ bool CModScript::Activate(bool Test)
 	CStringArray FileBuffer;
 	StringResourceDll ResDLL;
 	CMapStringToString CopyLoc;
+	CStringSet RenameSources;
+	CMapStringToPtr CopiedFiles;
 	bool Sequential = false, Skip = false;
 	int LineNumber = 0;
 	BYTE ScanFile = 0;
@@ -1378,7 +1380,10 @@ bool CModScript::Activate(bool Test)
 		if (iData.MethodType == RENAMEFILE)
 		{
 			if (Test)
+			{
+				RenameSources.Add(iData.FileToModify);
 				continue;
+			}
 
 			// Preserve the existing case of the file name.
 			CFileFind finder;
@@ -1393,10 +1398,35 @@ bool CModScript::Activate(bool Test)
 				mkdir = false;
 				iData.FileToCopy = GetBackupName(iData);
 			}
-			if (!SHRenameFile(iData.FileToModify,iData.FileToCopy,mkdir))
+			CString destKey = iData.FileToCopy;
+			destKey.MakeLower();
+			void* copied;
+			DWORD attributes = GetFileAttributes(iData.FileToCopy);
+			bool replaceCopy = iData.FileToModify.CompareNoCase(iData.FileToCopy) != 0 &&
+				CopiedFiles.Lookup(destKey, copied) && attributes != INVALID_FILE_ATTRIBUTES;
+			bool renamed;
+			if (replaceCopy)
+			{
+				if ((attributes & FILE_ATTRIBUTE_READONLY) &&
+					!SetFileAttributes(iData.FileToCopy, attributes & ~FILE_ATTRIBUTE_READONLY))
+				{
+					MINORF("%s:%u: failed to make '%s' writable for rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+				}
+				renamed = MoveFileEx(iData.FileToModify, iData.FileToCopy, MOVEFILE_REPLACE_EXISTING) != 0;
+				if (!renamed && (attributes & FILE_ATTRIBUTE_READONLY) && !SetFileAttributes(iData.FileToCopy, attributes))
+					MAJORF("%s:%u: failed to restore attributes of '%s' after rename failure.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+				if (renamed)
+					RemoveNewDirectories(iData.FileToModify);
+			}
+			else
+				renamed = SHRenameFile(iData.FileToModify,iData.FileToCopy,mkdir);
+			if (!renamed)
 			{
 				MINORF("%s:%u: SHRenameFile failed ('%s' to '%s').", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify, iData.FileToCopy);
 			}
+			CString sourceKey = iData.FileToModify;
+			CopiedFiles.RemoveKey(sourceKey.MakeLower());
+			CopiedFiles.RemoveKey(destKey);
 			RestoreFiles.AddHead(iData.FileToCopy);
 			RestoreFiles.AddHead(iData.FileToModify);
 			continue;
@@ -1419,9 +1449,13 @@ bool CModScript::Activate(bool Test)
 				tmp = finder.GetFilePath();
 				finder.Close();
 
-				if (!SHRenameFile(tmp, buf, false))
+				// A preceding rename still needs its source during the real run.
+				bool copyBackup = iData.MethodType == COPYFILE && RenameSources[tmp];
+				if (copyBackup)
+					CreateNewDirectories(buf, false);
+				if (copyBackup ? !CopyFile(tmp, buf, TRUE) : !SHRenameFile(tmp, buf, false))
 				{
-					MAJORF("%s:%u: failed to create backup (move '%s' to '%s').", iData.XMLFileName, iData.DataLineNumber, tmp, buf);
+					MAJORF("%s:%u: failed to create backup (%s '%s' to '%s').", iData.XMLFileName, iData.DataLineNumber, copyBackup ? "copy" : "move", tmp, buf);
 				}
 				RestoreFiles.AddHead(buf);
 				RestoreFiles.AddHead(tmp);
@@ -1456,6 +1490,8 @@ bool CModScript::Activate(bool Test)
 				RestoreFiles.AddHead(iData.FileToModify);
 			}
 
+			CString copiedKey = iData.FileToModify;
+			CopiedFiles[copiedKey.MakeLower()] = NULL;
 			if (theDlg->MakeFilesReadOnly)
 				MakeReadOnly(iData.FileToModify, true);
 
