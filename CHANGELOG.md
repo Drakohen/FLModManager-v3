@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Fixed activation of mods that rename files before replacing them or rename over files copied earlier during the same activation, including Crossfire 1.9.
+- Fixed activation of mods that rename files before replacing them or rename over files copied earlier during the same activation. Crossfire version 1.9 was the test mod to confirm functionality.
 
 ## 3.0.0 - 2026-12-29
 
