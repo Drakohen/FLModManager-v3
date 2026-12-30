@@ -21,6 +21,7 @@
 #include "FLModManager.h"
 #include "FLModManagerDlg.h"
 #include "MultiTimer.h"
+#include "HardLinkFileOps.h"
 #include <curl/curl.h>
 
 #ifdef _DEBUG
@@ -206,21 +207,7 @@ void RemoveNewDirectories(CString Path)
 bool SHCopyFile(CString ExistingFile, CString NewFile, bool MarkNewFolders, bool HardLink)
 {
 	CreateNewDirectories(NewFile, MarkNewFolders);
-
-	MakeReadOnly(NewFile,false);
-
-	bool RetBool;
-	if (HardLink)
-	{
-		DeleteFile(NewFile);
-		RetBool = CreateHardLink(NewFile,ExistingFile,NULL);
-		if (!RetBool)
-			RetBool = CopyFile(ExistingFile,NewFile,FALSE);
-	}
-	else
-		RetBool = CopyFile(ExistingFile,NewFile,FALSE);
-
-	return RetBool;
+	return CopyFileOrLink(ExistingFile, NewFile, HardLink);
 }
 
 bool SHMoveFile(CString ExistingFile, CString NewFile, bool MarkNewFolders)
@@ -279,8 +266,7 @@ bool SHDeleteFile(CString ExistingFile, bool UseShellFunction)
 	}
 	else
 	{
-		MakeReadOnly(ExistingFile,false);
-		RetBool = DeleteFile(ExistingFile);
+		RetBool = DeleteFileSafely(ExistingFile);
 	}
 
 	if (RetBool)
@@ -289,33 +275,9 @@ bool SHDeleteFile(CString ExistingFile, bool UseShellFunction)
 	return RetBool;
 }
 
-void MakeReadOnly(CString Filename,bool ReadOnly)
+bool MakeReadOnly(CString Filename,bool ReadOnly)
 {
-	CFileStatus status;
-	CFile::GetStatus(Filename, status);
-
-	if (ReadOnly)
-	{
-		if (status.m_attribute & 0x01)
-			return;
-		status.m_attribute |= 0x01;
-	}
-	else
-	{
-		if (!(status.m_attribute & 0x01))
-			return;
-		status.m_attribute &= ~0x01;
-	}
-
-	try
-	{
-		CFile::SetStatus(Filename, status);
-	}
-	catch(CFileException *pEx)
-	{
-		//pEx->ReportError();
-		pEx->Delete();
-	}
+	return SetFileReadOnlySafely(Filename, ReadOnly);
 }
 
 bool IsReadOnly(CString Filename)
