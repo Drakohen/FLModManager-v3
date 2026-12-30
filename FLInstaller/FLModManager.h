@@ -61,7 +61,7 @@ bool SHCopyFile(CString ExistingFile,CString NewFile, bool MarkNewFolders = true
 bool SHMoveFile(CString ExistingFile,CString NewFile, bool MarkNewFolders);
 bool SHRenameFile(CString ExistingFile,CString NewFile, bool MarkNewFolders = true);
 bool SHDeleteFile(CString ExistingFile, bool UseShellFunction = false);
-void MakeReadOnly(CString Filename,bool ReadOnly = true);
+bool MakeReadOnly(CString Filename,bool ReadOnly = true);
 bool IsReadOnly(CString Filename);
 bool FilesEqual(CString filename1, CString filename2);
 bool IsDirectoryEmpty(CString Path);
