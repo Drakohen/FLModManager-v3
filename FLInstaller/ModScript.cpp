@@ -21,6 +21,7 @@
 #include "resource.h"
 #include "FLModManager.h"
 #include "FLModManagerDlg.h"
+#include "HardLinkFileOps.h"
 #include "modscript.h"
 #include "LegacyAppend.h"
 #include "XMLParser.h"
@@ -1407,13 +1408,22 @@ bool CModScript::Activate(bool Test)
 			bool renamed;
 			if (replaceCopy)
 			{
+				DWORD links = 0;
 				if ((attributes & FILE_ATTRIBUTE_READONLY) &&
-					!SetFileAttributes(iData.FileToCopy, attributes & ~FILE_ATTRIBUTE_READONLY))
+					!GetFileLinkCount(iData.FileToCopy, links))
+					MAJORF("%s:%u: failed to inspect '%s' before rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+				if ((attributes & FILE_ATTRIBUTE_READONLY) && links > 1)
 				{
-					MINORF("%s:%u: failed to make '%s' writable for rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+					if (!DeleteFileSafely(iData.FileToCopy))
+						MAJORF("%s:%u: failed to remove linked destination '%s' before rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+					attributes = INVALID_FILE_ATTRIBUTES;
 				}
+				if ((attributes & FILE_ATTRIBUTE_READONLY) &&
+					attributes != INVALID_FILE_ATTRIBUTES &&
+					!SetFileAttributes(iData.FileToCopy, attributes & ~FILE_ATTRIBUTE_READONLY))
+					MAJORF("%s:%u: failed to make '%s' writable for rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
 				renamed = MoveFileEx(iData.FileToModify, iData.FileToCopy, MOVEFILE_REPLACE_EXISTING) != 0;
-				if (!renamed && (attributes & FILE_ATTRIBUTE_READONLY) && !SetFileAttributes(iData.FileToCopy, attributes))
+				if (!renamed && attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) && !SetFileAttributes(iData.FileToCopy, attributes))
 					MAJORF("%s:%u: failed to restore attributes of '%s' after rename failure.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
 				if (renamed)
 					RemoveNewDirectories(iData.FileToModify);
@@ -1477,7 +1487,8 @@ bool CModScript::Activate(bool Test)
 			if (theDlg->bEnableModCaching && iData.subType == MSData::SubType::Cache && PathFileExists(iData.FileToModify) && FilesEqual(iData.FileToCopy, iData.FileToModify))
 				continue;
 
-			if (!SHCopyFile(iData.FileToCopy, iData.FileToModify, !(theDlg->bEnableModCaching && iData.subType == MSData::SubType::Cache), theDlg->bEnableLinking))
+			if (!SHCopyFile(iData.FileToCopy, iData.FileToModify, !(theDlg->bEnableModCaching && iData.subType == MSData::SubType::Cache),
+				theDlg->bEnableLinking && iData.subType == MSData::SubType::None))
 			{
 				CString pos;
 				if (iData.DataLineNumber)
@@ -1492,8 +1503,8 @@ bool CModScript::Activate(bool Test)
 
 			CString copiedKey = iData.FileToModify;
 			CopiedFiles[copiedKey.MakeLower()] = NULL;
-			if (theDlg->MakeFilesReadOnly)
-				MakeReadOnly(iData.FileToModify, true);
+			if (theDlg->MakeFilesReadOnly && !MakeReadOnly(iData.FileToModify, true))
+				MAJORF("%s:%u: failed to set read-only attribute on '%s'.", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify);
 
 			if (!iData.ScanFile)
 				continue;
@@ -1534,6 +1545,13 @@ bool CModScript::Activate(bool Test)
 				}
 				else
 				{
+					if (PathFileExists(iData.FileToModify))
+					{
+						if (Test)
+							MAJORF("%s:%u: cannot safely convert over existing file '%s' during the test run.", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify);
+						if (!DetachFileForWrite(iData.FileToModify))
+							MAJORF("%s:%u: failed to prepare '%s' for conversion without changing linked files.", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify);
+					}
 					int retVal;
 					if (iData.subType == MSData::SubType::Restart || iData.subType == MSData::SubType::SaveGame)
 						retVal = FLS1(buf,iData.FileToModify);
@@ -1553,15 +1571,6 @@ bool CModScript::Activate(bool Test)
 					else
 						FileToModify = iData.FileToModify;
 				}
-			}
-			else if (iData.MethodType == HEXEDIT && theDlg->bEnableLinking && !Sequential)
-			{
-				// Editing a file linked from the mod requires breaking the link.
-				CString tmp = FileToModify + ".tmp";
-				MakeReadOnly(FileToModify, false);
-				MoveFile(FileToModify, tmp);
-				CopyFile(tmp, FileToModify, FALSE);
-				DeleteFile(tmp);
 			}
 		}
 
@@ -2066,9 +2075,11 @@ bool CModScript::Activate(bool Test)
 
 		case HEXEDIT:
 		{
+			if (!Test && (!DetachFileForWrite(FileToModify) || !MakeReadOnly(FileToModify, false)))
+				MAJORF("%s:%u: failed to prepare '%s' for editing without changing linked files.", iData.XMLFileName, iData.DataLineNumber, FileToModify);
 			CFile myFile;
 			CFileException fileException;
-			if (!myFile.Open(FileToModify, CFile::modeReadWrite | CFile::shareDenyNone, &fileException))
+			if (!myFile.Open(FileToModify, (Test ? CFile::modeRead : CFile::modeReadWrite) | CFile::shareDenyNone, &fileException))
 			{
 				fileException.ReportError();
 				MINORF("%s:%u: Can't open file '%s' (error %u).", iData.XMLFileName, iData.DataLineNumber, FileToModify, fileException.m_cause);
@@ -2272,8 +2283,8 @@ bool CModScript::Activate(bool Test)
 				}
 			}
 
-			if (theDlg->MakeFilesReadOnly)
-				MakeReadOnly(iData.FileToModify,true);
+			if (theDlg->MakeFilesReadOnly && !MakeReadOnly(iData.FileToModify,true))
+				MAJORF("%s:%u: failed to set read-only attribute on '%s'.", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify);
 		}
 
 		if (!Sequential)
@@ -2691,9 +2702,20 @@ bool CModScript::WriteFile(const CString& FileName, const CStringArray& FileBuff
 	CFile myFile;
 	CFileException fileException;
 
-	MakeReadOnly(FileName,false);
-	// Explicitly delete an existing file, to break a possible link.
-	DeleteFile(FileName);
+	DWORD attributes = GetFileAttributes(FileName);
+	if (attributes != INVALID_FILE_ATTRIBUTES && !DeleteFileSafely(FileName))
+	{
+		if (ErrorString)
+			ErrorString->Format("Can't safely replace file '%s' (error %u).", FileName, GetLastError());
+		return false;
+	}
+	if (attributes == INVALID_FILE_ATTRIBUTES && GetLastError() != ERROR_FILE_NOT_FOUND &&
+		GetLastError() != ERROR_PATH_NOT_FOUND)
+	{
+		if (ErrorString)
+			ErrorString->Format("Can't inspect file '%s' (error %u).", FileName, GetLastError());
+		return false;
+	}
 
 	if (!myFile.Open(FileName,CFile::modeCreate | CFile::modeWrite,&fileException))
 	{

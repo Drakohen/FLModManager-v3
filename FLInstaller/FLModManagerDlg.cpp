@@ -30,6 +30,8 @@
 #include "ModOptionsDlg.h"
 #include "ModInformationDlg.h"
 #include "StringSet.h"
+#include "HardLinkFileOps.h"
+#include "FirstRunSettings.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -38,6 +40,19 @@
 CFLModManagerDlg *theDlg;
 
 bool ErrorLoading = false;
+
+static bool AskAboutHardLinks(CWnd* parent)
+{
+	return parent->MessageBox(
+		"Enable hard links for eligible mod files?\n\n"
+		"Hard links can make activation faster and save disk space when the mod and game are on the same volume. "
+		"Files that cannot be linked are copied instead; saved games and cache files are always copied.\n\n"
+		"Linked files share their contents with the source files and any other links to them. FLMM leaves them "
+		"writable even when the read-only option is enabled. The game or another program can change those files; "
+		"deactivation cannot undo those changes. Keep separate backups of your mods.\n\n"
+		"Enable hard links? You can change this later in Options.",
+		"Hard links", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
 
 static bool MigrateLegacyActivationState()
 {
@@ -411,6 +426,8 @@ BOOL CFLModManagerDlg::OnInitDialog()
 	AddAnchor(IDC_DESCRIPTION,TOP_LEFT,MIDDLE_LEFT);
 	AddAnchor(IDC_VIEWREADME,MIDDLE_LEFT);
 
+	bool newInstallation = IsNewInstallation(HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+		"Software\\Freelancer Mod Manager");
 	CIGRegistry userReg(HKEY_CURRENT_USER, "Software");
 	CIGRegistry legacyReg(HKEY_LOCAL_MACHINE, "Software", false);
 	bool legacyAvailable = legacyReg.DownLevel("Freelancer Mod Manager");
@@ -472,6 +489,18 @@ BOOL CFLModManagerDlg::OnInitDialog()
 	{
 		EndDialog(1);
 		return TRUE;
+	}
+
+	if (newInstallation && LinkState == MF_ENABLED && !*theApp.m_lpCmdLine)
+	{
+		bool enable = AskAboutHardLinks(this);
+		if (!userReg.WriteBool("EnableLinking", enable))
+		{
+			AfxMessageBox("Unable to save the hard-link setting to HKCU.", MB_ICONERROR);
+			EndDialog(1);
+			return TRUE;
+		}
+		bEnableLinking = enable;
 	}
 
 	if (bEnableSaveRestore)
@@ -828,16 +857,31 @@ UINT CFLModManagerDlg::ModProcessingThread( LPVOID pParam )
 
 		if (Error)
 		{
+			bool rollbackSucceeded = true;
 			while (!CModScript::RestoreFiles.IsEmpty())
 			{
 				CString fnew = CModScript::RestoreFiles.RemoveHead();
 				CString fold = CModScript::RestoreFiles.RemoveHead();
-				SHDeleteFile(fnew);
-				if (!fold.IsEmpty())
-					SHRenameFile(fold, fnew);
+				if (!SHDeleteFile(fnew) && GetLastError() != ERROR_FILE_NOT_FOUND &&
+					GetLastError() != ERROR_PATH_NOT_FOUND)
+				{
+					pDlg->Log("Error: unable to safely remove '" + fnew + "' during rollback.");
+					rollbackSucceeded = false;
+					continue;
+				}
+				if (!fold.IsEmpty() && !SHRenameFile(fold, fnew))
+				{
+					pDlg->Log("Error: unable to restore '" + fold + "' to '" + fnew + "' during rollback.");
+					rollbackSucceeded = false;
+				}
 			}
-			SHDeleteFile(CurMod->BackupDir, true);
-			RemoveDirectory(pDlg->Directory + "flmmbak");
+			if (rollbackSucceeded)
+			{
+				SHDeleteFile(CurMod->BackupDir, true);
+				RemoveDirectory(pDlg->Directory + "flmmbak");
+			}
+			else
+				AfxMessageBox("Rollback was incomplete. Backups have been retained; see the log.", MB_ICONERROR);
 		}
 		else
 		{
@@ -1576,14 +1620,20 @@ bool CFLModManagerDlg::RestoreBackups()
 		// A failed deactivation may have already moved it.
 		if (fold.IsEmpty() || PathFileExists(fold))
 		{
-			MakeReadOnly(fnew, false);
-			DeleteFile(fnew);
+			if (!DeleteFileSafely(fnew) && GetLastError() != ERROR_FILE_NOT_FOUND &&
+				GetLastError() != ERROR_PATH_NOT_FOUND)
+			{
+				rc = Log("Error: unable to safely remove '" + fnew + "' while restoring backups.");
+				continue;
+			}
+			if (!fold.IsEmpty() && !MoveFile(fold, fnew))
+				rc = Log("Error: unable to restore '" + fold + "' to '" + fnew + "'.");
 		}
-		if (!fold.IsEmpty())
-			MoveFile(fold, fnew);
 	}
 	files.RemoveAll();
-	
+	if (!rc)
+		return false;
+
 	SHDeleteFile(Directory + "flmmbak", true);
 
 	SHDeleteFile(ExeDir + "flmm*.dll", true);
@@ -1938,17 +1988,26 @@ bool CFLModManagerDlg::ValidateFLDir(bool AskForFolder)
 		ExeDir = tmpExeDir;
 		FLIni = tmpExeDir + "freelancer.ini";
 
-		CString link = theApp.AppDir + "linktest";
-		if (CreateHardLink(link, FLIni, NULL))
+		char source[MAX_PATH] = "", link[MAX_PATH] = "";
+		bool linkable = GetTempFileName(theApp.AppDir, "flm", 0, source) != 0;
+		if (linkable)
+			linkable = GetTempFileName(tmpExeDir, "flm", 0, link) != 0;
+		if (linkable)
+			linkable = DeleteFile(link) && CreateHardLink(link, source, NULL);
+		if (*link && PathFileExists(link) && !DeleteFileSafely(link))
 		{
-			if (IsReadOnly(link))
-			{
-				MakeReadOnly(link, false);
-				DeleteFile(link);
-				MakeReadOnly(FLIni);
-			}
-			else
-				DeleteFile(link);
+			MessageBox(CString("Unable to remove temporary hard-link test file: ") + link, "Warning", MB_ICONWARNING);
+			linkable = false;
+		}
+		if (*source && !DeleteFileSafely(source))
+		{
+			MessageBox(CString("Unable to remove temporary hard-link test file: ") + source, "Warning", MB_ICONWARNING);
+			linkable = false;
+		}
+		if (linkable)
+		{
+			LinkState = MF_ENABLED;
+			GetMenu()->EnableMenuItem(ID_OPTIONS_ENABLELINKING, MF_ENABLED);
 		}
 		else
 		{
@@ -2733,7 +2792,10 @@ void CFLModManagerDlg::OnOptionsEnablemodcaching()
 
 void CFLModManagerDlg::OnOptionsEnableLinking()
 {
-	bEnableLinking ^= true;
+	if (bEnableLinking)
+		bEnableLinking = false;
+	else if (AskAboutHardLinks(this))
+		bEnableLinking = true;
 
 	UpdateMenuChecks();
 }
