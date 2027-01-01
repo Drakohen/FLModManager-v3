@@ -6,6 +6,10 @@
 
 - Added an optional first-run prompt/drop down in "Options" for hard-linking eligible mod files to reduce activation time and disk usage. Linked files remain writable, and external changes can modify the original mod files. Warning is provided before enabling the capability. Defaults to off if FLMM has settings already established in Windows Registry. ([#9](https://github.com/BC46/FLModManager/issues/9))
 
+### Changed
+
+- Expanded `sectionmodify` support for repeated key names. Matching repeated keys are modified in source order; additional entries are inserted after the last matching entry and before trailing unrelated lines, while missing repeated keys are appended to the section.
+
 ### Fixed
 
 - Fixed activation of mods that rename files before replacing them or rename over files copied earlier during the same activation. Crossfire version 1.9 was the test mod to confirm functionality.

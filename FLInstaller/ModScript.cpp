@@ -2091,14 +2091,7 @@ bool CModScript::Activate(bool Test)
 						SetValue(Source[source][0], Source[source][1], FileBuffer, SectionBeg, SectionEnd);
 					}
 					else
-					{
-						CMapStringToPtr keys;
-						CreateKeys(FileBuffer, keys, SectionBeg, SectionEnd);
-						for (int i = 0; i < Source[source].GetCount(); i += 2)
-						{
-							SetValue(Source[source][i], Source[source][i+1], FileBuffer, keys, SectionBeg, SectionEnd);
-						}
-					}
+						ModifySection(Source[source], FileBuffer, SectionBeg, SectionEnd);
 					
 					LineNumber = SectionEnd;
 				}
@@ -3325,9 +3318,67 @@ void CModScript::CreateKeys(CStringArray& buffer, CMapStringToPtr& keys, int iSt
 			key.Truncate(sep);
 		key.Trim().MakeLower();
 		void* tmp;
-		// If multiple keys exist, only modify the FIRST.
+		// Keep the first occurrence here.  SetValue advances to subsequent
+		// occurrences as each repeated key/value pair is processed.
 		if (!keys.Lookup(key, tmp))
-			keys[key] = (void*)i;
+			keys[key] = (void*)(INT_PTR)i;
+	}
+}
+
+void CModScript::ModifySection(const CStringArray& source, CStringArray& buffer, int iStart, int& iStop)
+{
+	CMapStringToPtr keys;
+	CreateKeys(buffer, keys, iStart, iStop);
+	CStringArray missingLines;
+	CArray<BOOL, BOOL> repeatedLines;
+	int insertion = -1;
+	for (int i = 0; i < source.GetCount(); i += 2)
+	{
+		const CString& key = source[i];
+		const CString& value = source[i+1];
+		bool repeated = false;
+		for (int j = 0; j < source.GetCount(); j += 2)
+		{
+			if (j != i && key.CompareNoCase(source[j]) == 0)
+			{
+				repeated = true;
+				break;
+			}
+		}
+		int oldStop = iStop;
+		int index = SetValue(key, value, buffer, keys, iStart, iStop);
+		if (index >= 0)
+		{
+			bool removed = iStop < oldStop;
+			if (removed && index < insertion)
+				insertion--;
+			if (repeated && index + (removed ? 0 : 1) > insertion)
+				insertion = index + (removed ? 0 : 1);
+		}
+		else if (value.IsEmpty() || value[0] != '\0')
+		{
+			CString line = key;
+			if (!value.IsEmpty())
+				line += " = " + value;
+			missingLines.Add(line);
+			repeatedLines.Add(repeated);
+		}
+	}
+	if (insertion >= 0)
+	{
+		for (int i = 0; i < missingLines.GetCount(); i++)
+		{
+			if (repeatedLines[i])
+			{
+				buffer.InsertAt(insertion++, missingLines[i]);
+				iStop++;
+			}
+		}
+	}
+	for (int i = 0; i < missingLines.GetCount(); i++)
+	{
+		if (insertion < 0 || !repeatedLines[i])
+			buffer.InsertAt(iStop++, missingLines[i]);
 	}
 }
 
@@ -3350,11 +3401,10 @@ bool CModScript::GetValue(const CString &key, CString &value, const CStringArray
 }
 */
 
-void CModScript::SetValue(const CString& key, const CString &value, CStringArray &buffer, CMapStringToPtr& keys, int iStart, int& iStop)
+int CModScript::SetValue(const CString& key, const CString &value, CStringArray &buffer, CMapStringToPtr& keys, int iStart, int& iStop)
 {
 	CString lkey = key;
 	lkey.MakeLower();
-
 	CString line = key;
 	if (!value.IsEmpty())
 	{
@@ -3363,29 +3413,48 @@ void CModScript::SetValue(const CString& key, const CString &value, CStringArray
 		else
 			line += " = " + value;
 	}
-	void* i;
-	if (keys.Lookup(lkey, i))
+	void* entry;
+	if (!keys.Lookup(lkey, entry))
+		return -1;
+	int index = (int)(INT_PTR)entry;
+	if (index < iStart || index >= iStop)
+		return -1;
+
+	bool removed = line.IsEmpty();
+	if (removed)
 	{
-		if (line.IsEmpty())
+		buffer.RemoveAt(index);
+		iStop--;
+		CString otherKey;
+		void* otherValue;
+		POSITION pos = keys.GetStartPosition();
+		while (pos != NULL)
 		{
-			buffer.RemoveAt((int)i);
-			iStop--;
-			keys.RemoveKey(lkey);
-			CString rKey;
-			void* rValue;
-			POSITION pos = keys.GetStartPosition();
-			while (pos != NULL)
-			{
-				keys.GetNextAssoc(pos, rKey, rValue);
-				if ((int)rValue > (int)i)
-					keys[rKey] = (void*)((int)rValue - 1);
-			}
+			keys.GetNextAssoc(pos, otherKey, otherValue);
+			INT_PTR otherIndex = (INT_PTR)otherValue;
+			if (otherIndex > index)
+				keys[otherKey] = (void*)(otherIndex - 1);
 		}
-		else
-			buffer[(int)i] = line;
 	}
-	else if (!line.IsEmpty())
-		buffer.InsertAt(iStop++, line);
+	else
+		buffer[index] = line;
+
+	int next = -1;
+	for (int j = index + (removed ? 0 : 1); j < iStop; j++)
+	{
+		CString candidate = buffer[j];
+		int sep = candidate.Find('=');
+		if (sep >= 0)
+			candidate.Truncate(sep);
+		candidate.Trim().MakeLower();
+		if (candidate == lkey)
+		{
+			next = j;
+			break;
+		}
+	}
+	keys[lkey] = (void*)(INT_PTR)next;
+	return index;
 }
 
 void CModScript::SetValue(const CString& key, const CString &value, CStringArray &buffer, int iStart, int& iStop)
