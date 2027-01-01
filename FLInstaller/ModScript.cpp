@@ -1400,20 +1400,38 @@ bool CModScript::Activate(bool Test)
 				mkdir = false;
 				iData.FileToCopy = GetBackupName(iData);
 			}
+			if (iData.FileToModify.Compare(iData.FileToCopy) == 0)
+				continue;
+			if (explicitDestination &&
+				iData.FileToModify.CompareNoCase(iData.FileToCopy) == 0)
+			{
+				if (!SHRenameFile(iData.FileToModify, iData.FileToCopy, mkdir))
+				{
+					MINORF("%s:%u: SHRenameFile failed for case-only rename ('%s' to '%s').", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify, iData.FileToCopy);
+				}
+				else
+				{
+					RestoreFiles.AddHead(iData.FileToCopy);
+					RestoreFiles.AddHead(iData.FileToModify);
+				}
+				continue;
+			}
 			CString destKey = iData.FileToCopy;
 			destKey.MakeLower();
 			void* copied;
 			DWORD attributes = GetFileAttributes(iData.FileToCopy);
-			if (explicitDestination &&
-				iData.FileToModify.CompareNoCase(iData.FileToCopy) == 0)
-			{
-				CString sourceKey = iData.FileToModify;
-				CopiedFiles.RemoveKey(sourceKey.MakeLower());
-				CopiedFiles.RemoveKey(destKey);
-				continue;
-			}
 			bool replaceCopy = iData.FileToModify.CompareNoCase(iData.FileToCopy) != 0 &&
 				CopiedFiles.Lookup(destKey, copied) && attributes != INVALID_FILE_ATTRIBUTES;
+			CString sourceBackup;
+			CString destinationBackup;
+			if (explicitDestination)
+			{
+				sourceBackup = GetBackupName(iData);
+				CreateNewDirectories(sourceBackup, false);
+				if (!PathFileExists(sourceBackup) &&
+					!CopyFile(iData.FileToModify, sourceBackup, TRUE))
+					MAJORF("%s:%u: failed to preserve original source '%s' before rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToModify);
+			}
 			if (explicitDestination && !replaceCopy)
 			{
 				if (attributes != INVALID_FILE_ATTRIBUTES)
@@ -1425,13 +1443,7 @@ bool CModScript::Activate(bool Test)
 					CreateNewDirectories(backup, false);
 					if (!PathFileExists(backup) && !CopyFile(iData.FileToCopy, backup, TRUE))
 						MAJORF("%s:%u: failed to preserve existing destination '%s' before rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
-					RestoreFiles.AddHead(backup);
-					RestoreFiles.AddHead(iData.FileToCopy);
-				}
-				else
-				{
-					RestoreFiles.AddHead("");
-					RestoreFiles.AddHead(iData.FileToCopy);
+					destinationBackup = backup;
 				}
 			}
 			bool renamed;
@@ -1466,7 +1478,17 @@ bool CModScript::Activate(bool Test)
 			CString sourceKey = iData.FileToModify;
 			CopiedFiles.RemoveKey(sourceKey.MakeLower());
 			CopiedFiles.RemoveKey(destKey);
-			if (!explicitDestination)
+			if (explicitDestination)
+			{
+				if (!replaceCopy)
+				{
+					RestoreFiles.AddHead(destinationBackup);
+					RestoreFiles.AddHead(iData.FileToCopy);
+				}
+				RestoreFiles.AddHead(sourceBackup);
+				RestoreFiles.AddHead(iData.FileToModify);
+			}
+			else
 			{
 				RestoreFiles.AddHead(iData.FileToCopy);
 				RestoreFiles.AddHead(iData.FileToModify);
