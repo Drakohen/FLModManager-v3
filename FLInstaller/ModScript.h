@@ -261,8 +261,9 @@ public:
 	static CString ConvertSlashes(CString data);
 	static int SplitKeyValue(CStringArray& array);
 	static void CreateKeys(CStringArray& buffer, CMapStringToPtr& keys, int iStart, int iStop);
+	static void ModifySection(const CStringArray& source, CStringArray& buffer, int iStart, int& iStop);
 	//static bool GetValue(const CString& key, CString &value, const CStringArray& buffer, const CStringArray& keys, int iStart, int iStop);
-	static void SetValue(const CString& key, const CString &value, CStringArray& buffer, CMapStringToPtr& keys, int iStart, int& iStop);
+	static int SetValue(const CString& key, const CString &value, CStringArray& buffer, CMapStringToPtr& keys, int iStart, int& iStop);
 	static void SetValue(const CString& key, const CString &value, CStringArray& buffer, int iStart, int& iStop);
 
 
