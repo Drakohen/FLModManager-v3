@@ -8,7 +8,7 @@ Version 3 of Freelancer Mod Manager (FLMM), is a continuation of the work put in
 
 *Currently only tested within Windows 11.*
 
-Download the latest release of [FLMMv3](https://github.com/Drakohen/FLModManager-v3/releases) and extract the zip to a dedicated folder not located in `Program Files` or `Program Files (x86)`. Double click `FLModManager.exe` to run the program, administrative priveleges are not required. Program includes dedicated help files to explain how to use it.
+Download the latest release of [FLMMv3](https://github.com/Drakohen/FLModManager-v3/releases) and extract the zip to a dedicated folder not located in `Program Files` or `Program Files (x86)`. Double click `FLModManager.exe` to run the program, administrative privileges are not required. Program includes dedicated help files to explain how to use it.
 
 ## Build instructions
 
