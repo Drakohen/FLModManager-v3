@@ -85,9 +85,9 @@ CAPTION "About Freelancer Mod Manager"
 FONT 8, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
     ICON            IDR_MAINFRAME,IDC_STATIC,14,15,20,20
-    LTEXT			"Freelancer Mod Manager v2.00",IDC_STATIC,40,10,
+    LTEXT			"Freelancer Mod Manager v3.1.0",IDC_STATIC,40,10,
                     131,8,SS_NOPREFIX
-    LTEXT           "By Matthew ""IGx89"" Lieder / Kevin ""Crazy"" Köllner / Jason ""Adoxa"" Hood",
+    LTEXT           "By Matthew ""IGx89"" Lieder / Kevin ""Crazy"" Kï¿½llner / Jason ""Adoxa"" Hood",
                     IDC_STATIC,51,25,235,8
     DEFPUSHBUTTON   "OK",IDOK,283,7,50,14,WS_GROUP
     GROUPBOX        "Credits",IDC_STATIC,18,46,315,104
@@ -117,7 +117,7 @@ IDD_FLMODMANAGER_DIALOG DIALOGEX 0, 0, 470, 290
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_MINIMIZEBOX | WS_POPUP | 
     WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 EXSTYLE WS_EX_APPWINDOW
-CAPTION "Freelancer Mod Manager v2.00"
+CAPTION "Freelancer Mod Manager v3.1.0"
 MENU IDR_MENU1
 FONT 8, "MS Shell Dlg", 0, 0, 0x1
 BEGIN
@@ -196,8 +196,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,0,0
- PRODUCTVERSION 2,0,0,0
+ FILEVERSION 3,1,0,0
+ PRODUCTVERSION 3,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -212,13 +212,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "by Matthew ""IGx89"" Lieder / Kevin ""Crazy"" Köllner / Jason ""Adoxa"" Hood"
+            VALUE "CompanyName", "by Matthew ""IGx89"" Lieder / Kevin ""Crazy"" Kï¿½llner / Jason ""Adoxa"" Hood"
             VALUE "FileDescription", "Freelancer Mod Manager"
-			VALUE "FileVersion", "2.00"
+			VALUE "FileVersion", "3.1.0"
             VALUE "InternalName", "FLModManager.exe"
             VALUE "OriginalFilename", "FLModManager.exe"
             VALUE "ProductName", "Freelancer Mod Manager"
-			VALUE "ProductVersion", "2.00"
+			VALUE "ProductVersion", "3.1.0"
         END
     END
     BLOCK "VarFileInfo"
