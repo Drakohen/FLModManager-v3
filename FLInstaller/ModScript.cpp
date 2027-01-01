@@ -1394,6 +1394,7 @@ bool CModScript::Activate(bool Test)
 				iData.FileToModify = finder.GetFilePath();
 			}
 			bool mkdir = true;
+			bool explicitDestination = !iData.FileToCopy.IsEmpty();
 			if (iData.FileToCopy.IsEmpty())
 			{
 				mkdir = false;
@@ -1403,8 +1404,36 @@ bool CModScript::Activate(bool Test)
 			destKey.MakeLower();
 			void* copied;
 			DWORD attributes = GetFileAttributes(iData.FileToCopy);
+			if (explicitDestination &&
+				iData.FileToModify.CompareNoCase(iData.FileToCopy) == 0)
+			{
+				CString sourceKey = iData.FileToModify;
+				CopiedFiles.RemoveKey(sourceKey.MakeLower());
+				CopiedFiles.RemoveKey(destKey);
+				continue;
+			}
 			bool replaceCopy = iData.FileToModify.CompareNoCase(iData.FileToCopy) != 0 &&
 				CopiedFiles.Lookup(destKey, copied) && attributes != INVALID_FILE_ATTRIBUTES;
+			if (explicitDestination && !replaceCopy)
+			{
+				if (attributes != INVALID_FILE_ATTRIBUTES)
+				{
+					MSData backupData;
+					backupData = iData;
+					backupData.FileToModify = iData.FileToCopy;
+					CString backup = GetBackupName(backupData);
+					CreateNewDirectories(backup, false);
+					if (!PathFileExists(backup) && !CopyFile(iData.FileToCopy, backup, TRUE))
+						MAJORF("%s:%u: failed to preserve existing destination '%s' before rename.", iData.XMLFileName, iData.DataLineNumber, iData.FileToCopy);
+					RestoreFiles.AddHead(backup);
+					RestoreFiles.AddHead(iData.FileToCopy);
+				}
+				else
+				{
+					RestoreFiles.AddHead("");
+					RestoreFiles.AddHead(iData.FileToCopy);
+				}
+			}
 			bool renamed;
 			if (replaceCopy)
 			{
@@ -1437,8 +1466,11 @@ bool CModScript::Activate(bool Test)
 			CString sourceKey = iData.FileToModify;
 			CopiedFiles.RemoveKey(sourceKey.MakeLower());
 			CopiedFiles.RemoveKey(destKey);
-			RestoreFiles.AddHead(iData.FileToCopy);
-			RestoreFiles.AddHead(iData.FileToModify);
+			if (!explicitDestination)
+			{
+				RestoreFiles.AddHead(iData.FileToCopy);
+				RestoreFiles.AddHead(iData.FileToModify);
+			}
 			continue;
 		}
 
