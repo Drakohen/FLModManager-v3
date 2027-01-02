@@ -239,23 +239,26 @@ bool SHRenameFile(CString ExistingFile, CString NewFile, bool MarkNewFolders)
 {
 	CreateNewDirectories(NewFile, MarkNewFolders);
 
-	if (ExistingFile.CompareNoCase(NewFile) == 0)
+	if (ExistingFile.Compare(NewFile) == 0)
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return false;
+		return true;
 	}
 
 	DWORD attributes = GetFileAttributes(NewFile);
-	if (attributes != INVALID_FILE_ATTRIBUTES)
-	{
-		if (!DeleteFileSafely(NewFile))
-			return false;
-	}
-	else if (GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+	bool destinationReadOnly = attributes != INVALID_FILE_ATTRIBUTES &&
+		(attributes & FILE_ATTRIBUTE_READONLY) != 0;
+	if (destinationReadOnly &&
+		!SetFileAttributes(NewFile, attributes & ~FILE_ATTRIBUTE_READONLY))
 		return false;
 
 	bool RetVal = MoveFileEx(ExistingFile, NewFile,
 		MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) != 0;
+	if (!RetVal && destinationReadOnly)
+	{
+		DWORD restoreAttributes = attributes;
+		if (!SetFileAttributes(NewFile, restoreAttributes))
+			SetLastError(ERROR_ACCESS_DENIED);
+	}
 	if (RetVal)
 		RemoveNewDirectories(ExistingFile);
 
